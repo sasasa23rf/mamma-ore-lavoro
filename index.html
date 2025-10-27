@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestione Ore Lavorative</title>
+    <!-- Carica Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Carica il client Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <!-- Carica il font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Applica il font Inter a tutto il corpo */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Nasconde di default gli elementi del modal */
+        #modal-overlay, #modal-content {
+            display: none;
+        }
+
+        /* Animazione per l'errore di login */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+            20%, 40%, 60%, 80% { transform: translateX(5px); }
+        }
+        .animate-shake {
+            animation: shake 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+    <!-- 
+      **********************************
+      * NUOVA SCHERMATA DI LOGIN
+      **********************************
+    -->
+    <div id="login-screen" class="fixed inset-0 bg-gray-900 bg-opacity-75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <!-- Modificato padding per schermi piccoli -->
+        <div class="bg-white p-6 sm:p-8 rounded-xl shadow-2xl w-full max-w-sm text-center">
+            <h2 class="text-2xl font-bold text-gray-800 mb-6">Seleziona Accesso</h2>
+            
+            <form id="login-form">
+                <!-- NUOVI: Radio buttons per il ruolo -->
+                <div class="mb-4 text-left space-y-2">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Tipo di utente:</label>
+                    <div class="flex items-center">
+                        <input type="radio" id="role-admin" name="login-role" value="admin" class="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500" checked>
+                        <label for="role-admin" class="ml-2 block text-sm text-gray-900">
+                            Amministratore (Michela)
+                        </label>
+                    </div>
+                    <div class="flex items-center">
+                        <input type="radio" id="role-viewer" name="login-role" value="viewer" class="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500">
+                        <label for="role-viewer" class="ml-2 block text-sm text-gray-900">
+                            Visualizzatore (Francesco)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-4 text-left">
+                    <label for="login-password" class="block text-sm font-medium text-gray-600 mb-1">Password</label>
+                    <input type="password" id="login-password" class="w-full p-3 border rounded-md focus:ring-2 focus:ring-blue-500" placeholder="••••••••" required>
+                </div>
+                <!-- Messaggio di errore per il login -->
+                <p id="login-error-msg" class="text-red-500 text-sm text-center mb-4 h-5" style="display: none;">Password o utente non validi. Riprova.</p>
+                <button type="submit" id="login-btn" class="w-full bg-blue-600 text-white p-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors shadow-md">
+                    Accedi
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 
+      **********************************
+      * CONTENUTO PRINCIPALE (Nascosto di default)
+      **********************************
+    -->
+    <div id="main-app" class="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8" style="display: none;">
+        <div class="bg-white rounded-xl shadow-2xl p-6 sm:p-8">
+            
+            <!-- Titolo (Testo ridotto su mobile) -->
+            <h1 class="text-2xl sm:text-3xl font-bold text-center text-gray-800 mb-6">
+                Ore di Lavoro Michela
+            </h1>
+
+            <!-- Sezione Riepilogo (Totali) (Testo ridotto su mobile) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+                <div class="bg-blue-50 p-5 rounded-lg border border-blue-200 text-center">
+                    <h2 class="text-base sm:text-lg font-semibold text-blue-800">Totale Ore Lavorate</h2>
+                    <p id="total-hours" class="text-2xl sm:text-3xl font-bold text-blue-600">0.00</p>
+                </div>
+                <div class="bg-green-50 p-5 rounded-lg border border-green-200 text-center">
+                    <h2 class="text-base sm:text-lg font-semibold text-green-800">Guadagno Totale (7€/ora)</h2>
+                    <p id="total-earnings" class="text-2xl sm:text-3xl font-bold text-green-600">0.00 €</p>
+                </div>
+            </div>
+            
+            <!-- Pulsante per Mostrare il Form -->
+            <div class="mb-8 text-center">
+                <button id="show-form-btn" class="w-full md:w-auto bg-blue-600 text-white p-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors shadow-md">
+                    aggiungi ore lavoro
+                </button>
+            </div>
+
+            <!-- Form per Aggiungere/Modificare Voci (Testo ridotto su mobile) -->
+            <form id="entry-form" class="mb-8 p-6 border rounded-lg bg-gray-50 shadow-inner" style="display: none;">
+                <h3 id="form-title" class="text-lg sm:text-xl font-semibold mb-4 text-gray-700">Aggiungi Nuova Voce</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <!-- Input Giorno -->
+                    <div>
+                        <label for="input-day" class="block text-sm font-medium text-gray-600 mb-1">Giorno</label>
+                        <input type="date" id="input-day" class="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    <!-- Input Ora Inizio -->
+                    <div>
+                        <label for="input-start" class="block text-sm font-medium text-gray-600 mb-1">Ora Inizio</label>
+                        <input type="time" id="input-start" class="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    <!-- Input Ora Fine -->
+                    <div>
+                        <label for="input-end" class="block text-sm font-medium text-gray-600 mb-1">Ora Fine</label>
+                        <input type="time" id="input-end" class="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                </div>
+                <!-- ID nascosto per la modifica -->
+                <input type="hidden" id="input-id">
+                
+                <!-- Pulsanti Form -->
+                <div class="flex gap-4 mt-5">
+                    <button type="submit" id="save-btn" class="flex-1 bg-blue-600 text-white p-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors">
+                        Salva Voce
+                    </button>
+                    <button type="button" id="cancel-edit-btn" class="flex-1 bg-gray-500 text-white p-3 rounded-lg font-semibold hover:bg-gray-600 transition-colors" style="display: none;">
+                        Annulla Modifica
+                    </button>
+                </div>
+                <!-- Messaggio di errore del form -->
+                <p id="form-error-msg" class="text-red-500 text-sm mt-3 text-center" style="display: none;"></p>
+            </form>
+
+            <!-- Lista delle Voci Inserite (Testo ridotto su mobile) -->
+            <div>
+                <h2 class="text-xl sm:text-2xl font-semibold mb-4 text-gray-700">Voci Registrate</h2>
+                <div id="loading-spinner" class="text-center py-4">
+                    <p class="text-gray-500">Caricamento dati...</p>
+                </div>
+                <div id="entries-list" class="space-y-3">
+                    <!-- Le voci verranno inserite qui da JavaScript -->
+                </div>
+                <p id="no-entries" class="text-center text-gray-500 py-6" style="display: none;">Nessuna ora registrata.</p>
+            </div>
+
+            <!-- Zona Pericolosa - Elimina Tutto -->
+            <div class="mt-10 border-t pt-6 text-right">
+                <button id="delete-all-btn" class="bg-red-600 text-white p-3 rounded-lg font-semibold hover:bg-red-700 transition-colors focus:ring-2 focus:ring-red-400">
+                    Elimina Tutti i Dati
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Modal per conferma "Elimina Tutto" -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black bg-opacity-50 backdrop-blur-sm z-40"></div>
+    <div id="modal-content" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-lg shadow-xl p-6 z-50 w-11/12 max-w-md">
+        <h2 class="text-xl font-bold text-gray-800 mb-4">Conferma Eliminazione</h2>
+        <p id="modal-text" class="text-gray-600 mb-6">Sei sicuro di voler eliminare <span class="font-bold text-red-600">tutte</span> le voci? L'azione non è reversibile.</p>
+        <div class="flex justify-end gap-4">
+            <button id="modal-cancel-btn" class="bg-gray-200 text-gray-800 px-4 py-2 rounded-md font-medium hover:bg-gray-300">
+                Annulla
+            </button>
+            <button id="modal-confirm-delete-btn" class="bg-red-600 text-white px-4 py-2 rounded-md font-medium hover:bg-red-700">
+                Conferma Eliminazione
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- Configurazione Supabase ---
+        const SUPABASE_URL = 'https://okqhjxzcysxaacuyysgd.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9rcWhqeHpjeXN4YWFjdXl5c2dkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE0Nzg1MDMsImV4cCI6MjA3NzA1NDUwM30.aCKkjpx7aLFQw_kqCMfpw8o4JgSpdAYb4jcQcnuhj2k';
+        
+        // Inizializza il client Supabase
+        const { createClient } = supabase;
+        const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // --- Costanti e Variabili di Stato ---
+        const HOURLY_RATE = 7; // 7 Euro l'ora
+        let entries = []; // Array per contenere le voci caricate
+        let editingId = null; // ID della voce in modifica
+        let deletingId = null; // ID della voce da eliminare, o 'all' per eliminare tutto
+        let userRole = null; // NUOVO: 'admin' o 'viewer'
+
+        // --- Riferimenti DOM (App Principale) ---
+        const entryForm = document.getElementById('entry-form');
+        const entriesList = document.getElementById('entries-list');
+        const totalHoursEl = document.getElementById('total-hours');
+        const totalEarningsEl = document.getElementById('total-earnings');
+        const inputDay = document.getElementById('input-day');
+        const inputStart = document.getElementById('input-start');
+        const inputEnd = document.getElementById('input-end');
+        const inputId = document.getElementById('input-id');
+        const formTitle = document.getElementById('form-title');
+        const saveBtn = document.getElementById('save-btn');
+        const cancelEditBtn = document.getElementById('cancel-edit-btn');
+        const deleteAllBtn = document.getElementById('delete-all-btn');
+        const noEntriesMsg = document.getElementById('no-entries');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const showFormBtn = document.getElementById('show-form-btn');
+        const formErrorMsg = document.getElementById('form-error-msg');
+        
+        // Elementi del Modal
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalContent = document.getElementById('modal-content');
+        const modalCancelBtn = document.getElementById('modal-cancel-btn');
+        const modalConfirmDeleteBtn = document.getElementById('modal-confirm-delete-btn');
+        const modalText = document.getElementById('modal-text');
+
+        // --- Riferimenti DOM (Login) ---
+        const loginScreen = document.getElementById('login-screen');
+        const mainApp = document.getElementById('main-app');
+        const loginForm = document.getElementById('login-form');
+        const loginPassword = document.getElementById('login-password');
+        const loginErrorMsg = document.getElementById('login-error-msg');
+
+        // --- Funzioni Helper ---
+
+        /**
+         * Converte un numero float (es. 9.5) in una stringa orario (es. "09:30")
+         */
+        function floatToTimeString(floatTime) {
+            if (floatTime === null || typeof floatTime === 'undefined' || isNaN(floatTime)) return '';
+            const hours = Math.floor(floatTime);
+            const minutes = Math.round((floatTime - hours) * 60);
+            
+            const hoursStr = hours.toString().padStart(2, '0');
+            const minutesStr = minutes.toString().padStart(2, '0');
+            
+            return `${hoursStr}:${minutesStr}`;
+        }
+
+        /**
+         * Converte una stringa orario (es. "09:30") in un numero float (es. 9.5)
+         */
+        function timeStringToFloat(timeString) {
+            if (!timeString) return NaN;
+            try {
+                const [hours, minutes] = timeString.split(':').map(Number);
+                if (isNaN(hours) || isNaN(minutes)) return NaN;
+                return hours + (minutes / 60);
+            } catch (e) {
+                console.error("Errore conversione ora:", e);
+                return NaN;
+            }
+        }
+
+        /**
+         * Converte una data float (YYYYMMDD) in una stringa 'YYYY-MM-DD' per l'input
+         */
+        function formatDayForInput(floatDay) {
+            if (!floatDay) return '';
+            const s = floatDay.toString();
+            return `${s.substring(0, 4)}-${s.substring(4, 6)}-${s.substring(6, 8)}`;
+        }
+
+        /**
+         * Converte una data float (YYYYMMDD) in una stringa 'DD/MM/YYYY' per la visualizzazione
+         */
+        function displayDay(floatDay) {
+            if (!floatDay) return 'N/D';
+            const s = floatDay.toString();
+            return `${s.substring(6, 8)}/${s.substring(4, 6)}/${s.substring(0, 4)}`;
+        }
+
+        /**
+         * Converte una stringa 'YYYY-MM-DD' in un numero (float) YYYYMMDD
+         */
+        function parseDayToFloat(stringDay) {
+            return parseFloat(stringDay.replace(/-/g, ''));
+        }
+
+        /**
+         * Mostra il modal di conferma
+         */
+        function showModal() {
+            modalOverlay.style.display = 'block';
+            modalContent.style.display = 'block';
+        }
+
+        /**
+         * Nasconde il modal di conferma
+         */
+        function hideModal() {
+            modalOverlay.style.display = 'none';
+            modalContent.style.display = 'none';
+            deletingId = null; // Resetta l'ID in eliminazione
+        }
+
+        // --- Funzioni Principali ---
+
+        /**
+         * Carica tutte le voci dal database
+         */
+        async function fetchEntries() {
+            loadingSpinner.style.display = 'block';
+            noEntriesMsg.style.display = 'none';
+            entriesList.innerHTML = ''; // Pulisce la lista
+
+            try {
+                const { data, error } = await db
+                    .from('ore')
+                    .select('*');
+                    // Non uso orderBy per evitare problemi di indici, ordino in JS
+                    // .order('giorno', { ascending: false });
+
+                if (error) {
+                    console.error("Errore nel caricamento:", error.message);
+                    throw error;
+                }
+
+                // Ordina i dati in JS per data (giorno)
+                entries = data.sort((a, b) => b.giorno - a.giorno); // Dal più recente al più vecchio
+                
+                renderEntries();
+                calculateTotals();
+
+            } catch (err) {
+                console.error("Errore:", err);
+                entriesList.innerHTML = `<p class="text-red-500 text-center">Errore nel caricamento dei dati.</p>`;
+            } finally {
+                loadingSpinner.style.display = 'none';
+            }
+        }
+
+        /**
+         * Mostra le voci caricate nella pagina
+         */
+        function renderEntries() {
+            entriesList.innerHTML = ''; // Pulisce la lista
+            
+            if (entries.length === 0) {
+                noEntriesMsg.style.display = 'block';
+                return;
+            }
+            
+            noEntriesMsg.style.display = 'none';
+
+            entries.forEach(entry => {
+                const hours = (entry.oradifine || 0) - (entry.oradiinizio || 0);
+                
+                const entryEl = document.createElement('div');
+                // MODIFICA: Rimosso flex-wrap dal contenitore principale
+                entryEl.className = 'p-4 bg-white border rounded-lg shadow-sm animate-fade-in';
+                entryEl.setAttribute('data-id', entry.id);
+
+                // --- MODIFICA LAYOUT VOCE ---
+                // La variabile 'buttonsHtml' non è più usata
+                entryEl.innerHTML = `
+                    <div class="flex-grow flex flex-col w-full">
+                        <!-- Row 1: Data (Centrata) -->
+                        <div class="w-full text-center mb-2">
+                            <span class="text-gray-500 text-sm">Giorno:</span>
+                            <strong class="block font-mono text-gray-800 text-base">${displayDay(entry.giorno)}</strong>
+                        </div>
+                        
+                        <!-- Row 2: Inizio (Sx), Fine (Centro), Ore (Dx) -->
+                        <div class="w-full flex justify-between mb-3 px-2">
+                            <div class="text-left">
+                                <span class="text-gray-500 text-sm">Inizio:</span>
+                                <strong class="block font-mono text-gray-800">${(entry.oradiinizio || 0).toFixed(2)}</strong>
+                            </div>
+                            <div class="text-center">
+                                <span class="text-gray-500 text-sm">Fine:</span>
+                                <strong class="block font-mono text-gray-800">${(entry.oradifine || 0).toFixed(2)}</strong>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-gray-500 text-sm">Tot. Ore:</span>
+                                <strong class="block font-bold text-blue-600 text-base">${hours.toFixed(2)}</strong>
+                            </div>
+                        </div>
+
+                        <!-- Row 3: Pulsanti (Centrati, solo per admin) -->
+                        ${userRole === 'admin' ? `
+                        <div class="w-full text-center mt-3 border-t pt-3 space-x-2">
+                            <button class="bg-yellow-500 text-white px-3 py-1 rounded-md text-xs font-medium hover:bg-yellow-600 edit-btn" data-id="${entry.id}">
+                                Modifica
+                            </button>
+                            <button class="bg-red-500 text-white px-3 py-1 rounded-md text-xs font-medium hover:bg-red-600 delete-btn" data-id="${entry.id}">
+                                Elimina
+                            </button>
+                        </div>
+                        ` : ''}
+                    </div>
+                `;
+                // --- FINE MODIFICA LAYOUT ---
+                entriesList.appendChild(entryEl);
+            });
+        }
+
+        /**
+         * Calcola e mostra i totali (ore e guadagni)
+         */
+        function calculateTotals() {
+            const totalHours = entries.reduce((acc, entry) => {
+                const hours = (entry.oradifine || 0) - (entry.oradiinizio || 0);
+                return acc + hours;
+            }, 0);
+
+            const totalEarnings = totalHours * HOURLY_RATE;
+
+            totalHoursEl.textContent = totalHours.toFixed(2);
+            totalEarningsEl.textContent = `${totalEarnings.toFixed(2)} €`;
+        }
+
+        /**
+         * Gestisce l'invio del form (Creazione o Modifica)
+         */
+        async function handleFormSubmit(e) {
+            e.preventDefault();
+            formErrorMsg.style.display = 'none'; // Nasconde l'errore precedente
+
+            // Raccoglie i dati
+            const dayFloat = parseDayToFloat(inputDay.value);
+            const startFloat = timeStringToFloat(inputStart.value);
+            const endFloat = timeStringToFloat(inputEnd.value);
+            const id = inputId.value; // ID per la modifica
+
+            if (isNaN(dayFloat) || isNaN(startFloat) || isNaN(endFloat) || !inputDay.value || !inputStart.value || !inputEnd.value) {
+                console.error("Dati non validi");
+                formErrorMsg.textContent = 'Assicurati di aver compilato tutti i campi (giorno, inizio, fine).';
+                formErrorMsg.style.display = 'block';
+                return;
+            }
+
+            if (endFloat < startFloat) {
+                 console.error("L'ora di fine non può essere precedente a quella di inizio");
+                 formErrorMsg.textContent = "L'ora di fine non può essere precedente a quella di inizio."; // <-- Mostra errore all'utente
+                 formErrorMsg.style.display = 'block';
+                 return;
+            }
+
+            const entryData = {
+                giorno: dayFloat,
+                oradiinizio: startFloat,
+                oradifine: endFloat
+            };
+
+            let error;
+
+            try {
+                if (editingId) {
+                    // --- MODALITÀ MODIFICA ---
+                    const { error: updateError } = await db
+                        .from('ore')
+                        .update(entryData)
+                        .eq('id', editingId);
+                    error = updateError;
+                } else {
+                    // --- MODALITÀ CREAZIONE ---
+                    const { error: insertError } = await db
+                        .from('ore')
+                        .insert([entryData]);
+                    error = insertError;
+                }
+
+                if (error) {
+                    console.error("Errore Supabase:", error.message);
+                    throw error;
+                }
+
+                // Successo
+                clearForm();
+                await fetchEntries();
+
+            } catch (err) {
+                 console.error("Operazione fallita:", err.message);
+                 formErrorMsg.textContent = `Operazione fallita: ${err.message}`; // <-- Mostra errore all'utente
+                 formErrorMsg.style.display = 'block';
+            }
+        }
+
+        /**
+         * Pulisce il form e resetta la modalità modifica
+         */
+        function clearForm() {
+            entryForm.reset();
+            inputId.value = '';
+            editingId = null;
+            inputEnd.min = ''; // Resetta il minimo per l'ora di fine
+            
+            formTitle.textContent = 'Aggiungi Nuova Voce';
+            saveBtn.textContent = 'Salva Voce';
+            saveBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
+            saveBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+            cancelEditBtn.style.display = 'none';
+            formErrorMsg.style.display = 'none'; // <-- Nasconde l'errore
+            
+            entryForm.style.display = 'none'; // <-- Nasconde il form
+            showFormBtn.style.display = 'block'; // <-- Mostra di nuovo il pulsante
+        }
+
+        /**
+         * Gestisce i click sulla lista (per Modifica ed Elimina)
+         */
+        function handleListClick(e) {
+            // NUOVA PROTEZIONE: I visualizzatori non possono cliccare
+            if (userRole === 'viewer') return;
+            
+            const target = e.target;
+
+            if (target.classList.contains('delete-btn')) {
+                const id = target.dataset.id;
+                triggerDeleteSingleModal(id); // Modificato: non elimina subito
+            } else if (target.classList.contains('edit-btn')) {
+                const id = target.dataset.id;
+                populateFormForEdit(id);
+            }
+        }
+
+        /**
+         * Apre il modal di conferma per una singola voce
+         */
+        function triggerDeleteSingleModal(id) {
+            const entry = entries.find(e => e.id.toString() === id);
+            if (!entry) return;
+            deletingId = id;
+            modalText.innerHTML = `Sei sicuro di voler eliminare la voce del giorno <span class="font-bold text-red-600">${displayDay(entry.giorno)}</span>? L'azione non è reversibile.`;
+            showModal();
+        }
+
+        /**
+         * Apre il modal di conferma per eliminare tutto
+         */
+        function triggerDeleteAllModal() {
+            deletingId = 'all';
+            // CORREZIONE: Usati backtick (`) invece di apici (') per gestire
+            // correttamente l'apostrofo in "L'azione"
+            modalText.innerHTML = `Sei sicuro di voler eliminare <span class="font-bold text-red-600">tutte</span> le voci? L'azione non è reversibile.`;
+            showModal();
+        }
+
+        /**
+         * Elimina una singola voce (chiamato dal modal)
+         */
+        async function deleteSingleEntry(id) {
+            try {
+                const { error } = await db
+                    .from('ore')
+                    .delete()
+                    .eq('id', id);
+                
+                if (error) {
+                    console.error("Errore eliminazione:", error.message);
+                    throw error;
+                }
+                
+                // fetchEntries() rimosso da qui, verrà chiamato da handleConfirmDelete
+            
+            } catch (err) {
+                 console.error("Fallita eliminazione:", err.message);
+            }
+        }
+
+        /**
+         * Popola il form per modificare una voce
+         */
+        function populateFormForEdit(id) {
+            const entry = entries.find(e => e.id.toString() === id);
+            if (!entry) return;
+
+            editingId = id; // Imposta modalità modifica
+            
+            entryForm.style.display = 'block'; // <-- Mostra il form
+            showFormBtn.style.display = 'none'; // <-- Nasconde il pulsante "aggiungi"
+            formErrorMsg.style.display = 'none'; // <-- Nasconde vecchi errori
+
+            // Popola il form
+            inputId.value = entry.id;
+            inputDay.value = formatDayForInput(entry.giorno);
+            inputStart.value = floatToTimeString(entry.oradiinizio);
+            inputEnd.value = floatToTimeString(entry.oradifine);
+            updateEndTimeMin(); // Imposta il 'min' per l'ora di fine
+
+            // Aggiorna UI form
+            formTitle.textContent = 'Modifica Voce';
+            saveBtn.textContent = 'Salva Modifiche';
+            saveBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+            saveBtn.classList.add('bg-green-600', 'hover:bg-green-700');
+            cancelEditBtn.style.display = 'block';
+
+            // Scrolla al form
+            entryForm.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        /**
+         * Elimina *tutte* le voci
+         */
+        async function confirmDeleteAll() {
+            try {
+                const { error } = await db
+                    .from('ore')
+                    .delete()
+                    .neq('id', -1); // Elimina tutto (non usare 'is not null' che può essere lento)
+
+                if (error) {
+                    console.error("Errore eliminazione totale:", error.message);
+                    throw error;
+                }
+                
+                // fetchEntries() rimosso da qui, verrà chiamato da handleConfirmDelete
+            
+            } catch (err) {
+                console.error("Fallita eliminazione totale:", err.message);
+            }
+            // hideModal() rimosso da qui
+        }
+
+        /**
+         * Gestisce il click sul pulsante "Conferma Eliminazione" del modal
+         */
+        async function handleConfirmDelete() {
+            if (deletingId === 'all') {
+                await confirmDeleteAll();
+            } else if (deletingId) {
+                await deleteSingleEntry(deletingId);
+            }
+            
+            // Azioni comuni dopo l'eliminazione
+            hideModal();
+            await fetchEntries(); // Ricarica i dati
+        }
+
+        /**
+         * Aggiorna l'attributo 'min' dell'ora di fine in base all'ora di inizio
+         */
+        function updateEndTimeMin() {
+            const startTime = inputStart.value;
+            if (startTime) {
+                inputEnd.min = startTime;
+                // Se l'ora di fine attuale è precedente alla nuova ora di inizio,
+                // reimposta l'ora di fine per essere uguale a quella di inizio.
+                if (inputEnd.value && inputEnd.value < startTime) {
+                    inputEnd.value = startTime;
+                }
+            } else {
+                inputEnd.min = ''; // Rimuove il vincolo se l'inizio è vuoto
+            }
+        }
+
+        /**
+         * Gestisce il tentativo di login
+         */
+        function handleLogin(e) {
+            e.preventDefault();
+            const password = loginPassword.value;
+            // NUOVO: Legge il ruolo selezionato
+            const selectedRole = document.querySelector('input[name="login-role"]:checked').value;
+
+            // Password corretta!
+            if (selectedRole === 'admin' && password === 'pulizie') {
+                loginSuccess('admin'); // MODIFICATO
+
+            } else if (selectedRole === 'viewer' && password === 'francesco1') { // NUOVO: Login Visualizzatore
+                loginSuccess('viewer');
+
+            } else {
+                // Password errata
+                loginErrorMsg.textContent = 'Password o utente non validi. Riprova.'; // Testo errore aggiornato
+                loginErrorMsg.style.display = 'block';
+                loginPassword.value = ''; // Pulisce il campo
+                
+                // Aggiunge un piccolo effetto "shake" per l'errore
+                const loginBox = loginForm.parentElement;
+                loginBox.classList.add('animate-shake');
+                setTimeout(() => {
+                    loginBox.classList.remove('animate-shake');
+                }, 500);
+            }
+        }
+
+        /**
+         * NUOVA FUNZIONE: Gestisce il successo del login
+         */
+        function loginSuccess(role) {
+            userRole = role; // Imposta il ruolo
+            loginScreen.style.display = 'none';
+            mainApp.style.display = 'block';
+            loginErrorMsg.style.display = 'none';
+            
+            // ORA avviamo l'app principale
+            init(); 
+        }
+
+
+        // --- Inizializzazione ed Event Listeners ---
+
+        // Questa funzione ora viene chiamata SOLO DOPO il login
+        async function init() { // MODIFICATO in async
+            // Carica i dati all'avvio
+            await fetchEntries(); // MODIFICATO in await
+
+            // NUOVO: Nasconde i controlli per il visualizzatore
+            if (userRole === 'viewer') {
+                showFormBtn.style.display = 'none';
+                deleteAllBtn.style.display = 'none';
+            }
+
+            // Listener per il form
+            entryForm.addEventListener('submit', handleFormSubmit);
+            
+            // Listener per aggiornare il 'min' dell'ora di fine
+            inputStart.addEventListener('change', updateEndTimeMin);
+
+            // Listener per i pulsanti Annulla Modifica
+            cancelEditBtn.addEventListener('click', clearForm);
+
+            // Listener per i pulsanti sulla lista (Modifica / Elimina)
+            entriesList.addEventListener('click', handleListClick);
+
+            // Listener per "Elimina Tutto"
+            deleteAllBtn.addEventListener('click', triggerDeleteAllModal); // Modificato
+
+            // Listener per i pulsanti del modal
+            modalCancelBtn.addEventListener('click', hideModal);
+            modalOverlay.addEventListener('click', hideModal);
+            modalConfirmDeleteBtn.addEventListener('click', handleConfirmDelete); // Modificato
+            
+            // Listener per mostrare il form
+            showFormBtn.addEventListener('click', () => {
+                entryForm.style.display = 'block';
+                showFormBtn.style.display = 'none'; // <-- Nasconde il pulsante
+                entryForm.scrollIntoView({ behavior: 'smooth' });
+            });
+        }
+
+        // Avvia l'app quando il DOM è pronto
+        document.addEventListener('DOMContentLoaded', () => {
+            // Non avviare 'init()' subito.
+            // Aggiungi il listener per il form di login.
+            loginForm.addEventListener('submit', handleLogin);
+
+            // Opzionale: focus sul campo password all'avvio
+            loginPassword.focus();
+        });
+
+    </script>
+</body>
+</html>
+
